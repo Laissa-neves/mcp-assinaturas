@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "assinaturas": {
+      "command": "node",
+      "args": ["/caminho/para/mcp-assinaturas/dist/server.js", "--stdio"],
+      "env": {
+        "MCP_PROFILE": "atendimento"
+      }
+    },
+    "assinaturas-http": {
+      "type": "http",
+      "url": "http://127.0.0.1:3100/mcp",
+      "headers": {
+        "Authorization": "Bearer tok_atendimento_exemplo"
+      }
+    }
+  }
+}
