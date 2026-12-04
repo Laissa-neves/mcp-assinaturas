@@ -10,7 +10,9 @@ export function parseTokens(raw: string): Map<string, Profile> {
     const separator = entry.lastIndexOf(':');
     const token = entry.slice(0, separator);
     const profile = entry.slice(separator + 1);
-    if (separator < 1 || !isProfile(profile)) {
+    // sem os dois-pontos, o que sobra é o próprio token, e ele não pode aparecer na mensagem
+    if (separator < 1) throw new Error('MCP_TOKENS: entrada inválida, use token:perfil');
+    if (!isProfile(profile)) {
       throw new Error(`MCP_TOKENS: entrada inválida, use token:perfil (perfil ${profile || 'vazio'} não existe)`);
     }
     if (token.length < 16) throw new Error('MCP_TOKENS: cada token precisa de pelo menos 16 caracteres');
