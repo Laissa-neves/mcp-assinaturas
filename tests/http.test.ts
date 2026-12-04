@@ -84,6 +84,26 @@ it('responde 405 para GET em /mcp', async () => {
   expect(res.status).toBe(405);
 });
 
+describe('corpo inválido', () => {
+  const raw = (body: string | Buffer) =>
+    request(app).post('/mcp').set('Content-Type', 'application/json').set('Authorization', 'Bearer tok_leitura_teste').send(body);
+
+  it('responde JSON quebrado no formato do protocolo, sem pilha', async () => {
+    const res = await raw('{"jsonrpc": ');
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ jsonrpc: '2.0', error: { code: -32700, message: 'JSON inválido' }, id: null });
+    expect(res.text).not.toMatch(/node_modules|SyntaxError|at /);
+  });
+
+  it('recusa corpo acima do limite', async () => {
+    const res = await raw(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: { x: 'a'.repeat(200_000) } }));
+
+    expect(res.status).toBe(413);
+    expect(res.body.error.message).toBe('corpo grande demais');
+  });
+});
+
 describe('parseTokens', () => {
   it('lê os pares token:perfil', () => {
     expect([...parseTokens(TOKENS)]).toEqual([
@@ -96,5 +116,15 @@ describe('parseTokens', () => {
     expect(() => parseTokens('tok_qualquer_teste:gerente')).toThrow(/perfil gerente não existe/);
     expect(() => parseTokens('tok_sem_perfil_teste')).toThrow(/entrada inválida/);
     expect(() => parseTokens('abc:admin')).toThrow(/16 caracteres/);
+  });
+
+  it('não mostra o token quando faltam os dois-pontos', () => {
+    let message = '';
+    try {
+      parseTokens('tok_sem_perfil_teste');
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toBe('MCP_TOKENS: entrada inválida, use token:perfil');
   });
 });
