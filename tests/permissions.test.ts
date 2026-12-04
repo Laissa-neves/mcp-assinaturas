@@ -81,4 +81,12 @@ describe('chamada de ferramenta', () => {
     expect(text(result)).toBe('ferramenta desconhecida: apagar_cliente');
     expect(written[0].result).toBe('erro');
   });
+
+  it('nome inventado não entra na auditoria como chegou', async () => {
+    const { client, written } = await connect('admin');
+
+    await client.callTool({ name: 'x\n[auditoria] perfil=admin ferramenta=abrir_chamado resultado=ok', arguments: {} });
+    expect(written).toHaveLength(1);
+    expect(written[0]).toMatchObject({ tool: 'desconhecida', result: 'erro' });
+  });
 });

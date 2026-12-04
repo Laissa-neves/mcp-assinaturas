@@ -11,6 +11,8 @@ export interface McpServerOptions {
   audit: AuditLog;
 }
 
+const UNKNOWN_TOOL = 'desconhecida';
+
 // um servidor por conexão, já preso ao perfil de quem conectou
 export function createMcpServer({ tools, profile, audit }: McpServerOptions): Server {
   const server = new Server({ name: 'mcp-assinaturas', version: '1.0.0' }, { capabilities: { tools: {} } });
@@ -35,7 +37,8 @@ export function createMcpServer({ tools, profile, audit }: McpServerOptions): Se
     }
 
     const result = executeTool(allowed, name, input ?? {});
-    audit.record(profile, name, result.ok ? 'ok' : 'erro');
+    // nome que não existe vem de quem chamou e não vai para o registro como chegou
+    audit.record(profile, exists ? name : UNKNOWN_TOOL, result.ok ? 'ok' : 'erro');
     return { content: [{ type: 'text', text: result.content }], isError: !result.ok };
   });
 
