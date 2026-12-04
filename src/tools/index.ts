@@ -6,7 +6,18 @@ export interface Tool {
   name: string;
   description: string;
   schema: z.ZodObject;
-  run: (input: any) => unknown;
+  // só é chamada com a entrada que já passou pelo schema
+  run: (input: unknown) => unknown;
+}
+
+// amarra o tipo da entrada de run ao schema da ferramenta
+function defineTool<S extends z.ZodObject>(tool: {
+  name: string;
+  description: string;
+  schema: S;
+  run: (input: z.infer<S>) => unknown;
+}): Tool {
+  return { ...tool, run: (input) => tool.run(input as z.infer<S>) };
 }
 
 export interface ToolResult {
@@ -27,41 +38,41 @@ export function createTools(db: Database, audit: AuditLog, now: () => Date = () 
   };
 
   return [
-    {
+    defineTool({
       name: 'buscar_cliente',
       description:
         'Busca clientes pelo nome (ou parte dele), e-mail ou CPF. Retorna os dados de cadastro e a assinatura de cada um. Use antes das outras ferramentas para obter o id do cliente.',
       schema: z.object({
         termo: z.string().trim().min(3).max(80).describe('Nome, e-mail ou CPF do cliente'),
       }),
-      run: ({ termo }: { termo: string }) => {
+      run: ({ termo }) => {
         const found = db.searchClientes(termo).slice(0, 5);
         return {
           total: found.length,
           clientes: found.map((c) => ({ ...c, assinatura: db.getAssinatura(c.id) ?? null })),
         };
       },
-    },
-    {
+    }),
+    defineTool({
       name: 'listar_faturas',
       description: 'Lista as faturas de um cliente, da mais antiga para a mais recente. Pode filtrar por status.',
       schema: z.object({
         cliente_id: z.string().regex(/^cli_\d+$/).describe('Id retornado por buscar_cliente'),
         status: z.enum(['paga', 'aberta', 'vencida']).optional(),
       }),
-      run: ({ cliente_id, status }: { cliente_id: string; status?: 'paga' | 'aberta' | 'vencida' }) => {
+      run: ({ cliente_id, status }) => {
         requireCliente(cliente_id);
         return { faturas: db.listFaturas(cliente_id, status) };
       },
-    },
-    {
+    }),
+    defineTool({
       name: 'segunda_via_fatura',
       description:
         'Gera a segunda via de uma fatura aberta ou vencida, com novo vencimento em 3 dias. Não funciona para fatura paga.',
       schema: z.object({
         fatura_id: z.string().regex(/^fat_\d+$/).describe('Id retornado por listar_faturas'),
       }),
-      run: ({ fatura_id }: { fatura_id: string }) => {
+      run: ({ fatura_id }) => {
         const fatura = db.getFatura(fatura_id);
         if (!fatura) throw new ToolError(`fatura ${fatura_id} não encontrada`);
         if (fatura.status === 'paga') throw new ToolError(`a fatura ${fatura_id} já está paga`);
@@ -75,8 +86,8 @@ export function createTools(db: Database, audit: AuditLog, now: () => Date = () 
           link: `https://faturas.exemplo.com/2via/${fatura_id}`,
         };
       },
-    },
-    {
+    }),
+    defineTool({
       name: 'registrar_chamado',
       description:
         'Abre um chamado para a equipe de suporte. Use quando o pedido não puder ser resolvido com as outras ferramentas, como cancelamento, contestação de valor ou problema técnico.',
@@ -86,7 +97,7 @@ export function createTools(db: Database, audit: AuditLog, now: () => Date = () 
         descricao: z.string().trim().min(10).max(500),
         prioridade: z.enum(['baixa', 'normal', 'alta']).optional(),
       }),
-      run: (input: { cliente_id: string; assunto: string; descricao: string; prioridade?: 'baixa' | 'normal' | 'alta' }) => {
+      run: (input) => {
         requireCliente(input.cliente_id);
         const chamado = db.createChamado({
           clienteId: input.cliente_id,
@@ -97,26 +108,26 @@ export function createTools(db: Database, audit: AuditLog, now: () => Date = () 
         });
         return { chamado_id: chamado.id, prioridade: chamado.prioridade };
       },
-    },
-    {
+    }),
+    defineTool({
       name: 'listar_chamados',
       description: 'Lista os chamados abertos, do mais antigo para o mais recente. Pode filtrar por cliente.',
       schema: z.object({
         cliente_id: z.string().regex(/^cli_\d+$/).optional().describe('Id retornado por buscar_cliente'),
       }),
-      run: ({ cliente_id }: { cliente_id?: string }) => {
+      run: ({ cliente_id }) => {
         if (cliente_id) requireCliente(cliente_id);
         return { chamados: db.listChamados(cliente_id) };
       },
-    },
-    {
+    }),
+    defineTool({
       name: 'consultar_auditoria',
       description: 'Lista as últimas chamadas de ferramenta registradas, da mais recente para a mais antiga.',
       schema: z.object({
         limite: z.number().int().min(1).max(100).optional().describe('Quantidade de registros, 20 por padrão'),
       }),
-      run: ({ limite }: { limite?: number }) => ({ registros: audit.list(limite ?? 20) }),
-    },
+      run: ({ limite }) => ({ registros: audit.list(limite ?? 20) }),
+    }),
   ];
 }
 
