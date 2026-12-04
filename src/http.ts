@@ -1,6 +1,6 @@
 import { createMcpExpressApp } from '@modelcontextprotocol/sdk/server/express.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { Express, Response } from 'express';
+import { ErrorRequestHandler, Express, Response } from 'express';
 import { AuditLog } from './audit';
 import { TokenAuth } from './auth/tokens';
 import { createMcpServer } from './mcp/server';
@@ -13,8 +13,20 @@ export interface HttpAppOptions {
   host?: string;
 }
 
-const rpcError = (res: Response, status: number, message: string) =>
-  res.status(status).json({ jsonrpc: '2.0', error: { code: -32000, message }, id: null });
+const rpcError = (res: Response, status: number, message: string, code = -32000) =>
+  res.status(status).json({ jsonrpc: '2.0', error: { code, message }, id: null });
+
+// corpo que o leitor de JSON recusou: responde no formato do protocolo, sem página de erro nem pilha
+const bodyError: ErrorRequestHandler = (error, _req, res, _next) => {
+  if (res.headersSent) return;
+  const status = typeof error?.status === 'number' ? error.status : 500;
+  if (status === 413) rpcError(res, 413, 'corpo grande demais');
+  else if (status >= 400 && status < 500) rpcError(res, 400, 'JSON inválido', -32700);
+  else {
+    console.error('falha ao ler a requisição:', error);
+    rpcError(res, 500, 'erro interno');
+  }
+};
 
 export function createHttpApp({ tools, audit, auth, host }: HttpAppOptions): Express {
   // já vem com leitura de JSON e, em endereço local, validação do cabeçalho Host
@@ -54,6 +66,8 @@ export function createHttpApp({ tools, audit, auth, host }: HttpAppOptions): Exp
     res.set('Allow', 'POST');
     rpcError(res, 405, 'método não permitido');
   });
+
+  app.use(bodyError);
 
   return app;
 }
